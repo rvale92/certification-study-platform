@@ -11,18 +11,18 @@ function restored(pathname: string, search: string, hash = '') {
   return replaceState;
 }
 
-test('restores GitHub Pages project deep links with original query parameters and hash', () => {
-  expect(restored('/certification-study-platform/', '?/cheatsheets/aws-saa&q=private%20access~and~section=numbers', '#limits'))
-    .toHaveBeenCalledWith(null, '', '/certification-study-platform/cheatsheets/aws-saa?q=private%20access&section=numbers#limits');
+test('restores root-domain deep links with original query parameters and hash', () => {
+  expect(restored('/', '?/cheatsheets/aws-saa&q=private%20access~and~section=numbers', '#limits'))
+    .toHaveBeenCalledWith(null, '', '/cheatsheets/aws-saa?q=private%20access&section=numbers#limits');
 });
 
 test('restores a deep link without inventing an empty query', () => {
-  expect(restored('/certification-study-platform/', '?/cheatsheets/aws-saa'))
-    .toHaveBeenCalledWith(null, '', '/certification-study-platform/cheatsheets/aws-saa');
+  expect(restored('/', '?/cheatsheets/aws-saa'))
+    .toHaveBeenCalledWith(null, '', '/cheatsheets/aws-saa');
 });
 
 test('does not modify ordinary query parameters', () => {
-  expect(restored('/certification-study-platform/', '?q=aws')).not.toHaveBeenCalled();
+  expect(restored('/', '?q=aws')).not.toHaveBeenCalled();
 });
 
 export {};

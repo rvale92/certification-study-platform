@@ -1,6 +1,6 @@
-# Certification Study Platform
+# RvaleLabs
 
-**Live demo:** [rvale92.github.io/certification-study-platform](https://rvale92.github.io/certification-study-platform/)
+**Live demo:** [rvalelabs.io](https://rvalelabs.io)
 
 A responsive React and TypeScript study app for IT and cloud certification practice. Review scenario-based questions, study answer-backed flashcards, and inspect results from completed practice sessions.
 
@@ -55,7 +55,7 @@ npm run build
 npm run deploy
 ```
 
-`npm run deploy` builds the app and publishes the `build/` directory to the `gh-pages` branch. The repository `homepage` is configured for the live GitHub Pages URL.
+`npm run deploy` builds the app and publishes the `build/` directory to the `gh-pages` branch. The repository `homepage` is configured for the `https://rvalelabs.io` custom domain.
 
 ## Adding or editing study content
 

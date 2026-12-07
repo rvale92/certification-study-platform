@@ -52,6 +52,7 @@ import { certifications as certificationData } from './data/certifications';
 import { ExamAttempt, saveExamAttempt } from './data/examAttempt';
 import ExamReview from './pages/ExamReview';
 import StudyTutor from './components/tutor/StudyTutor';
+import Portfolio from './components/Portfolio';
 import CheatSheets from './pages/CheatSheets';
 import WeakSpots from './pages/WeakSpots';
 import Flashcards from './pages/Flashcards';
@@ -59,11 +60,8 @@ import DomainBreakdown from './components/DomainBreakdown';
 import { loadWeakSpots, saveWeakSpots, recordMiss, setFlagged, newSessionId } from './data/weakSpots';
 
 const drawerWidth = 240;
-const publicPath = new URL(process.env.PUBLIC_URL, window.location.origin).pathname.replace(/\/+$/, '');
-const routerBasename = publicPath
-  && (window.location.pathname === publicPath || window.location.pathname.startsWith(`${publicPath}/`))
-  ? publicPath
-  : '';
+// The app is served from the custom domain root.
+const routerBasename = '';
 
 // Theme configuration
 export const theme = createTheme({
@@ -692,7 +690,7 @@ const Home: React.FC = () => {
             mb: 3,
           }}
         >
-          Welcome to Certification Study Platform
+          Welcome to RvaleLabs
         </Typography>
         <Typography 
           variant="h5" 
@@ -1906,6 +1904,9 @@ function App() {
         <ListItem button component={RouterLink} to="/study-topics" onClick={handleDrawerToggle}>
           <ListItemText primary="Study Topics" />
         </ListItem>
+        <ListItem button component={RouterLink} to="/portfolio" onClick={handleDrawerToggle}>
+          <ListItemText primary="Portfolio" />
+        </ListItem>
       </List>
     </div>
   );
@@ -1933,7 +1934,7 @@ function App() {
                 <MenuIcon />
               </IconButton>
               <Typography variant="h6" noWrap component="div" sx={{ flexGrow: 1, minWidth: 0, fontSize: { xs: '1rem', sm: '1.25rem' } }}>
-                Certification Study Platform
+                RvaleLabs
               </Typography>
               <IconButton color="inherit" aria-label={`Switch to ${colorMode === 'light' ? 'dark' : 'light'} mode`}
                 onClick={() => setColorMode((current) => current === 'light' ? 'dark' : 'light')}>
@@ -1994,6 +1995,7 @@ function App() {
               <Route path="/cheatsheets/aws-saa-c03" element={<Navigate to="/cheatsheets/aws-saa" replace />} />
               <Route path="/cheatsheets/:trackId" element={<CheatSheets />} />
               <Route path="/study-topics" element={<StudyTopics />} />
+              <Route path="/portfolio" element={<Portfolio />} />
               <Route path="/exam-review" element={<ExamReview />} />
               <Route path="/exam-review/:examId" element={<ExamReview />} />
               <Route path="*" element={<Navigate to="/" replace />} />

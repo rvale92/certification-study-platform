@@ -16,7 +16,7 @@ beforeEach(() => {
 
 test('renders certification study homepage', () => {
   render(<App />);
-  expect(screen.getByRole('heading', { name: /welcome to certification study platform/i })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /welcome to rvalelabs/i })).toBeInTheDocument();
 });
 
 test('mounts the authenticated study tutor entry point', () => {

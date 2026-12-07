@@ -30,7 +30,7 @@ const Home: React.FC = () => {
     <Container maxWidth="lg">
       <Box sx={{ textAlign: 'center', mb: 6 }}>
         <Typography variant="h3" component="h1" gutterBottom>
-          Welcome to Certification Study Platform
+          Welcome to RvaleLabs
         </Typography>
         <Typography variant="h5" color="text.secondary" paragraph>
           Your comprehensive resource for IT certification preparation
@@ -105,4 +105,4 @@ const Home: React.FC = () => {
   );
 };
 
-export default Home; 
+export default Home;

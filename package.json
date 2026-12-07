@@ -31,7 +31,8 @@
     "test": "react-scripts test",
     "eject": "react-scripts eject",
     "predeploy": "npm run build",
-    "deploy": "gh-pages -d build"
+    "deploy": "gh-pages -d build",
+    "postbuild": "node -e \"require('fs').copyFileSync('build/index.html', 'build/portfolio.html')\" && node scripts/verify-portfolio-build.cjs"
   },
   "eslintConfig": {
     "extends": [

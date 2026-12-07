@@ -7,10 +7,21 @@ import { createTutorClient } from '../../lib/tutorClient';
 import { useSpeechSynthesis } from '../../lib/useSpeechSynthesis';
 import TutorAvatar from './TutorAvatar';
 
-interface FailedQuestion { prompt: string; history: ChatMessage[] }
+interface FailedQuestion { prompt: string; history: ChatMessage[]; appendUser?: boolean }
 export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { if (openSignal > 0) setOpen(true); }, [openSignal]);
+  useEffect(() => {
+    const receivePortfolioPrompt = (event: Event) => {
+      const prompt = (event as CustomEvent<{ prompt?: unknown }>).detail?.prompt;
+      if (typeof prompt !== 'string' || !prompt.trim()) return;
+      setOpen(true);
+      setPrompt(prompt.slice(0, 4000));
+      setQueuedPrompt(prompt.slice(0, 4000));
+    };
+    window.addEventListener('rvalelabs:study-tutor-prompt', receivePortfolioPrompt);
+    return () => window.removeEventListener('rvalelabs:study-tutor-prompt', receivePortfolioPrompt);
+  }, []);
   const [session, setSession] = useState<Session | null>(null);
   const [initializing, setInitializing] = useState(Boolean(supabase));
   const [email, setEmail] = useState('');
@@ -26,6 +37,7 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
   const [usage, setUsage] = useState<TutorUsage | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState('');
+  const [queuedPrompt, setQueuedPrompt] = useState<string | null>(null);
   const [failed, setFailed] = useState<FailedQuestion | null>(null);
   const [showAvatar, setShowAvatar] = useState(true);
   const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
@@ -35,6 +47,7 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
   const account = useRef<string | null>(null);
   const requests = useRef(new Set<AbortController>());
   const sendingLock = useRef(false);
+  const submitRef = useRef<((retry?: FailedQuestion) => Promise<void>) | null>(null);
   const { supported: speechSupported, speaking, speak, stop } = useSpeechSynthesis();
   const stopSpeaking = useCallback(() => { stop(); setSpeakingIndex(null); }, [stop]);
   const client = useMemo(() => createTutorClient(session?.access_token ?? null), [session?.access_token]);
@@ -144,7 +157,7 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
     const current = generation.current;
     const controller = new AbortController(); requests.current.add(controller);
     sendingLock.current = true; setSending(true); setError(''); setFailed(null); setPrompt('');
-    if (!retry) setMessages(previous => [...previous, { role: 'user', content: question }]);
+    if (!retry || retry.appendUser) setMessages(previous => [...previous, { role: 'user', content: question }]);
     try {
       const result = await client.sendPrompt(question, history, controller.signal);
       if (current !== generation.current) return;
@@ -164,6 +177,13 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
       if (current === generation.current) { sendingLock.current = false; setSending(false); }
     }
   };
+  submitRef.current = submit;
+  useEffect(() => {
+    if (!queuedPrompt || !open || !usage || checking || sending) return;
+    const nextPrompt = queuedPrompt;
+    setQueuedPrompt(null);
+    void submitRef.current?.({ prompt: nextPrompt, history: [], appendUser: true });
+  }, [checking, open, queuedPrompt, sending, usage]);
   const exhausted = usage !== null && !usage.isAdmin && usage.remaining === 0;
   const avatarState = sending ? 'thinking' : speaking ? 'speaking' : 'idle';
   const loginForm = <Box component="form" onSubmit={e => { e.preventDefault(); void authenticate(false); }}><Stack spacing={2}>
