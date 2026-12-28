@@ -5,6 +5,20 @@ export interface AvatarWalkthrough {
   embedUrl?: string;
 }
 
+export interface WalkthroughVideo {
+  src: string;
+  poster: string;
+  title: string;
+}
+
+function walkthroughVideo(file: string, title: string): WalkthroughVideo {
+  return { src: `/videos/${file}.mp4`, poster: `/videos/${file}.webp`, title };
+}
+
+export const introVideo = walkthroughVideo('01-intro', 'Portfolio introduction');
+
+const agentVideo = walkthroughVideo('03-agent-control-plane-and-brain', 'Agent Mission Control (AMC) & Shared Agent Brain');
+
 export interface Project {
   id: string;
   title: string;
@@ -14,6 +28,7 @@ export interface Project {
   techStack: string[];
   repoUrl: string;
   liveUrl: string;
+  video: WalkthroughVideo;
   avatarWalkthrough: AvatarWalkthrough;
 }
 
@@ -33,8 +48,9 @@ export const projects: Project[] = [
     techStack: ['React', 'TypeScript', 'Material UI', 'Supabase', 'GitHub Pages', 'AWS SAA-C03', 'CCNA', 'JNCIA', 'Security+', 'SC-200', 'AI Study Tutor'],
     repoUrl: '',
     liveUrl: 'https://rvalelabs.io',
+    video: walkthroughVideo('02-cert-study-platform', 'RvaleLabs Certification Study Platform'),
     avatarWalkthrough: {
-      personaPrompt: 'You are a pragmatic staff frontend engineer explaining the RvaleLabs certification platform to a technical recruiter. Be concise, concrete, and connect architecture choices to learner outcomes.',
+      personaPrompt: 'Guide a technical recruiter from an Enterprise Technical Support II perspective. Connect certification prep, cloud authentication, and the AI Study Tutor to practical troubleshooting and learner outcomes.',
       talkingPoints: [
         'Explain how a typed React domain model supports several certification tracks without duplicating study workflows.',
         'Describe the Supabase Auth, Edge Function, quota, and guest-preview boundary.',
@@ -45,25 +61,26 @@ export const projects: Project[] = [
   },
   {
     id: 'agent-mission-control',
-    title: 'Agent Mission Control (AMC)',
-    tagline: 'A control plane for coordinating local macOS and cloud agents.',
-    summary: 'A FastAPI and SQLite operations layer that tracks missions, routes work to local or cloud agents, and reaches remote macOS execution through a Tailscale SSH bridge.',
+    title: agentVideo.title,
+    tagline: 'Auditable missions and repeatable handoffs for AI agents.',
+    summary: 'AMC assigns and tracks missions across environments. The Shared Agent Brain gives workers reusable skills and project context so they can hand off work without starting over.',
     architectureHighlights: [
-      'FastAPI exposes a typed operational API for mission state, task assignment, and agent coordination.',
-      'SQLite provides a lightweight durable control-plane store that is easy to run locally and back up.',
-      'Docker packages the service while Tailscale SSH bridges isolated local macOS capabilities into cloud workflows.',
+      'FastAPI assigns tasks and SQLite keeps an auditable mission history.',
+      'Docker packages the control plane; Tailscale SSH bridges cloud workflows to local macOS workers.',
+      'Shared personas, reusable skills, and task groups define ownership, handoffs, and review points.',
     ],
-    techStack: ['FastAPI', 'Python', 'SQLite', 'Docker', 'Tailscale SSH', 'macOS', 'Cloud Agents'],
+    techStack: ['Python / FastAPI', 'SQLite', 'Docker', 'Tailscale SSH', 'macOS', 'Agent Orchestration', 'Shared Context', 'Reusable Skills'],
     repoUrl: '',
     liveUrl: '',
+    video: agentVideo,
     avatarWalkthrough: {
-      personaPrompt: 'You are a platform engineer explaining Agent Mission Control to a recruiter. Emphasize orchestration, boundaries, reliability, and why the design supports both local and cloud execution.',
+      personaPrompt: 'Guide a technical recruiter from an Enterprise Technical Support II perspective. Explain how network boundaries, auditable task state, and shared agent context make local and cloud AI workloads easier to support.',
       talkingPoints: [
-        'Frame AMC as a control plane rather than another autonomous agent.',
-        'Explain why SQLite and FastAPI are appropriate for a focused, observable mission ledger.',
-        'Describe Tailscale SSH as the secure bridge for capabilities that must remain on macOS.',
+        'Explain how FastAPI and SQLite make mission assignment and progress easy to trace.',
+        'Describe how Tailscale SSH connects cloud workflows to macOS workers without moving local capabilities to the cloud.',
+        'Show how shared context, reusable skills, and task groups make handoffs easier to review and resume.',
       ],
-      videoScript: 'Agent Mission Control coordinates work across environments that cannot all run in the same place. FastAPI provides the control-plane API, SQLite records mission and task state, and Docker makes the service repeatable. When a task needs local macOS access, a Tailscale SSH bridge connects the cloud workflow to that capability without flattening the security boundary. AMC is designed around explicit missions, auditable transitions, and replaceable agent workers.',
+      videoScript: 'Agent Mission Control decides where work runs. FastAPI assigns missions, SQLite records progress, and a Tailscale SSH bridge connects cloud workflows to local macOS workers when needed. The Shared Agent Brain provides the context workers need to pick up a task: personas, reusable skills, and task groups with clear ownership and review points. Together they make delegated work easier to trace, hand off, and resume.',
     },
   },
   {
@@ -79,37 +96,15 @@ export const projects: Project[] = [
     techStack: ['Wazuh v4.14.10', 'Prometheus', 'Grafana', 'Blackbox Exporter', 'Omada Exporter', 'Hybrid Cloud', 'Linux'],
     repoUrl: '',
     liveUrl: '',
+    video: walkthroughVideo('04-homelab-siem-stack', 'Enterprise Homelab & SIEM Observability Stack'),
     avatarWalkthrough: {
-      personaPrompt: 'You are a security-minded SRE walking a recruiter through an enterprise-style homelab. Explain how security, availability, and infrastructure telemetry reinforce each other.',
+      personaPrompt: 'Guide a technical recruiter from an Enterprise Technical Support II and network operations perspective. Show how the hybrid cloud lab connects network health, availability, and security telemetry during troubleshooting.',
       talkingPoints: [
         'Differentiate Wazuh security events from Prometheus service and infrastructure metrics.',
         'Explain why black-box and Omada exporters add useful user-path and network context.',
         'Describe the value of a multi-node hybrid mesh for practicing failure modes and operations.',
       ],
       videoScript: 'This stack treats a homelab like a small enterprise environment. Wazuh v4.14.10 provides SIEM and endpoint detection, while Prometheus collects metrics from infrastructure, network devices, and black-box probes. Grafana brings those signals together so a service outage, a network change, and a security event can be investigated in the same operational context. The hybrid mesh makes the system useful for practicing secure, observable distributed operations.',
-    },
-  },
-  {
-    id: 'shared-agent-brain',
-    title: 'Shared Agent Brain & Multi-Agent Workflows',
-    tagline: 'Reusable identity, skills, and task-grouped orchestration for agents.',
-    summary: 'A shared operating model for agent personas, reusable skills, workspace context, and delegated task groups so multiple agents can collaborate without losing continuity.',
-    architectureHighlights: [
-      'Centralized persona and skill definitions make behavior consistent across agents and sessions.',
-      'Task groups separate parallel responsibilities while preserving a shared project context and handoff points.',
-      'Explicit orchestration conventions make delegation, review, and recovery repeatable instead of ad hoc.',
-    ],
-    techStack: ['Agent Orchestration', 'Shared Context', 'Reusable Skills', 'Task Groups', 'Delegation', 'Workflow Design'],
-    repoUrl: '',
-    liveUrl: '',
-    avatarWalkthrough: {
-      personaPrompt: 'You are an AI platform architect explaining a shared agent brain to a recruiter. Focus on consistency, context management, delegation, and operational safety.',
-      talkingPoints: [
-        'Explain how shared persona and skill contracts reduce behavior drift between agents.',
-        'Describe task groups as a way to parallelize work without losing ownership or context.',
-        'Connect explicit handoffs and review points to reliable multi-agent operations.',
-      ],
-      videoScript: 'The shared agent brain is the operating model behind repeatable multi-agent work. Personas establish how an agent should reason and communicate, skills package reusable capabilities, and task groups make parallel work visible. Instead of treating every session as a blank slate, the workflow preserves context and defines clear handoffs. That makes delegation more predictable, reviewable, and easier to recover when a task changes direction.',
     },
   },
 ];
