@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkcertification_study_platform=self.webpackChunkcertification_study_platform||[]).push([[225],{5225:(t,e,i)=>{i.d(e,{LiveAvatarSession:()=>s.i5,SessionEvent:()=>s.b9});var s=i(6460)}}]);
