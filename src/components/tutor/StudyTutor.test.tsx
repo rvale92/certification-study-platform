@@ -44,6 +44,34 @@ function installSpeechMock() {
 afterEach(() => { delete (window as any).speechSynthesis; delete (globalThis as any).SpeechSynthesisUtterance; });
 async function open() { render(<StudyTutor/>); fireEvent.click(screen.getByRole('button', { name: /open study tutor/i })); await screen.findByRole('heading', { name: 'Study tutor' }); }
 async function openAuthenticated() { (auth.getSession as jest.Mock).mockResolvedValue({ data: { session }, error: null }); await open(); await screen.findByText(/8 of 10 prompts remaining/i); }
+test('public avatar is opt-in, cancels on mode switch and close, and leaves login available', async () => {
+  const originalEndpoint = process.env.REACT_APP_LIVEAVATAR_TOKEN_URL;
+  const originalFetch = global.fetch;
+  process.env.REACT_APP_LIVEAVATAR_TOKEN_URL = 'https://api.example.test/liveavatar/token';
+  const pending = jest.fn<Promise<Response>, [string, RequestInit]>(() => new Promise(() => {}));
+  global.fetch = pending as unknown as typeof fetch;
+  try {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Interactive avatar' }));
+    expect(screen.getByRole('button', { name: 'Study routine' })).toBeDisabled();
+    expect(pending).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Start live avatar' }));
+    expect(pending).toHaveBeenCalledWith(process.env.REACT_APP_LIVEAVATAR_TOKEN_URL, expect.objectContaining({ credentials: 'omit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tutor chat' }));
+    expect(pending.mock.calls[0][1].signal?.aborted).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: /sign in \/ create account/i }));
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Interactive avatar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start live avatar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(pending.mock.calls[1][1].signal?.aborted).toBe(true);
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  } finally {
+    global.fetch = originalFetch;
+    if (originalEndpoint === undefined) delete process.env.REACT_APP_LIVEAVATAR_TOKEN_URL;
+    else process.env.REACT_APP_LIVEAVATAR_TOKEN_URL = originalEndpoint;
+  }
+});
 test('initializes session, subscribes, signs up with confirmation, signs in and logs out', async () => {
   await open();
   fireEvent.click(await screen.findByRole('button', { name: /sign in \/ create account/i }));

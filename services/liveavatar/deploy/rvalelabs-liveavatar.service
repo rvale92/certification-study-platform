@@ -1,0 +1,24 @@
+[Unit]
+Description=RvaleLabs LiveAvatar token broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rvalelabs-liveavatar
+Group=rvalelabs-liveavatar
+WorkingDirectory=/opt/rvalelabs-site/services/liveavatar
+Environment=LIVEAVATAR_QUOTA_DB=/var/lib/rvalelabs-liveavatar/quota.sqlite3
+ExecStart=/opt/rvalelabs-site/services/liveavatar/.venv/bin/uvicorn app:create_app --factory --env-file /opt/rvalelabs-site/services/liveavatar/.env --host 127.0.0.1 --port 8087 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-access-log
+Restart=on-failure
+RestartSec=5s
+StateDirectory=rvalelabs-liveavatar
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

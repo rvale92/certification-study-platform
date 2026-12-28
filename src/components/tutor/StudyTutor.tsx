@@ -6,16 +6,19 @@ import { boundedHistory, ChatMessage, TutorApiError, TutorUsage } from '../../li
 import { createTutorClient } from '../../lib/tutorClient';
 import { useSpeechSynthesis } from '../../lib/useSpeechSynthesis';
 import TutorAvatar from './TutorAvatar';
+import LiveRecruiterAvatar from '../LiveRecruiterAvatar';
 
 interface FailedQuestion { prompt: string; history: ChatMessage[]; appendUser?: boolean }
 export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) {
   const [open, setOpen] = useState(false);
-  useEffect(() => { if (openSignal > 0) setOpen(true); }, [openSignal]);
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => { if (openSignal > 0) { setOpen(true); setInteractive(false); } }, [openSignal]);
   useEffect(() => {
     const receivePortfolioPrompt = (event: Event) => {
       const prompt = (event as CustomEvent<{ prompt?: unknown }>).detail?.prompt;
       if (typeof prompt !== 'string' || !prompt.trim()) return;
       setOpen(true);
+      setInteractive(false);
       setPrompt(prompt.slice(0, 4000));
       setQueuedPrompt(prompt.slice(0, 4000));
     };
@@ -179,11 +182,11 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
   };
   submitRef.current = submit;
   useEffect(() => {
-    if (!queuedPrompt || !open || !usage || checking || sending) return;
+    if (!queuedPrompt || !open || interactive || !usage || checking || sending) return;
     const nextPrompt = queuedPrompt;
     setQueuedPrompt(null);
     void submitRef.current?.({ prompt: nextPrompt, history: [], appendUser: true });
-  }, [checking, open, queuedPrompt, sending, usage]);
+  }, [checking, interactive, open, queuedPrompt, sending, usage]);
   const exhausted = usage !== null && !usage.isAdmin && usage.remaining === 0;
   const avatarState = sending ? 'thinking' : speaking ? 'speaking' : 'idle';
   const loginForm = <Box component="form" onSubmit={e => { e.preventDefault(); void authenticate(false); }}><Stack spacing={2}>
@@ -210,12 +213,17 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
       {failed && <><Typography variant="caption">A failed request may count toward your daily quota. Retrying sends a new request.</Typography><Button disabled={sending || checking || !usage || exhausted} onClick={() => void submit(failed)}>Retry question</Button></>}
     </Stack></Box>
   </>;
+  const close = () => { setOpen(false); setInteractive(false); stopSpeaking(); };
   return <>
     <Fab color="primary" aria-label="Open study tutor" onClick={() => setOpen(true)} sx={{ position: 'fixed', bottom: 24, right: 24, zIndex: 1200 }}>Tutor</Fab>
-    <Drawer anchor="right" open={open} onClose={() => setOpen(false)} PaperProps={{ role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'study-tutor-title', sx: { width: { xs: '100%', sm: 440 }, maxWidth: '100vw' } }}>
+    <Drawer anchor="right" open={open} onClose={close} PaperProps={{ role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'study-tutor-title', sx: { width: { xs: '100%', sm: 440 }, maxWidth: '100vw' } }}>
       <Stack spacing={2} sx={{ p: { xs: 2, sm: 3 }, minHeight: 0 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center"><Typography id="study-tutor-title" variant="h5" component="h2">Study tutor</Typography><Button onClick={() => setOpen(false)}>Close</Button></Stack>
-        {!supabase ? <Alert severity="info">Study tutor is not configured for this deployment. Your study materials remain available.</Alert> : initializing ? <CircularProgress aria-label="Restoring session"/> : <>
+        <Stack direction="row" justifyContent="space-between" alignItems="center"><Typography id="study-tutor-title" variant="h5" component="h2">Study tutor</Typography><Button onClick={close}>Close</Button></Stack>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label="Study tutor mode">
+          <Button variant={interactive ? 'outlined' : 'contained'} aria-pressed={!interactive} onClick={() => setInteractive(false)}>Tutor chat</Button>
+          <Button variant={interactive ? 'contained' : 'outlined'} aria-pressed={interactive} onClick={() => { stopSpeaking(); setInteractive(true); }}>Interactive avatar</Button>
+        </Stack>
+        {interactive ? (open && <LiveRecruiterAvatar variant="study" />) : !supabase ? <Alert severity="info">Study tutor is not configured for this deployment. Your study materials remain available.</Alert> : initializing ? <CircularProgress aria-label="Restoring session"/> : <>
           {error && <Alert severity="error">{error}</Alert>}
           {notice && <Alert severity="success">{notice}</Alert>}
           {showAvatar ? (

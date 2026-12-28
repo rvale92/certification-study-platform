@@ -13,6 +13,12 @@ const prompts = [
   ['Certs & study platform', 'How does the Certification Study Platform support certification prep and use AI?'],
   ['Availability', 'How should a recruiter verify current availability or discuss next steps? Do not guess.'],
 ];
+const studyPrompts = [
+  ['Choose a track', 'Which certification preparation tracks does the RvaleLabs platform offer?'],
+  ['Study routine', 'How can I combine practice exams, flashcards, and cheat sheets in a study routine?'],
+  ['Review weak spots', 'How can I use exam review and weak-spot practice to plan my next study session?'],
+  ['How the tutor works', 'What is the difference between the public avatar preview and the Study Tutor chat?'],
+];
 
 type Attempt = {
   controller: AbortController;
@@ -22,7 +28,7 @@ type Attempt = {
   timer?: number;
 };
 
-export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_LIVEAVATAR_TOKEN_URL?.trim() }: { endpoint?: string }) {
+export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_LIVEAVATAR_TOKEN_URL?.trim(), variant = 'portfolio' }: { endpoint?: string; variant?: 'portfolio' | 'study' }) {
   const [status, setStatus] = useState<'idle' | 'connecting' | 'ready'>('idle');
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState('');
@@ -133,7 +139,7 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
     }
   };
 
-  if (!endpoint) return <Alert severity="info">Live avatar is not available yet. Use Guided or Video Walkthrough in the meantime.</Alert>;
+  if (!endpoint) return <Alert severity="info">{variant === 'study' ? 'Interactive avatar is not available yet. Study Tutor chat is still available.' : 'Live avatar is not available yet. Use Guided or Video Walkthrough in the meantime.'}</Alert>;
 
   return (
     <Stack spacing={2}>
@@ -142,7 +148,7 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
         <Button variant="contained" onClick={start} sx={{ alignSelf: 'flex-start' }}>Start live avatar</Button>
       ) : (
         <>
-          <Box component="video" ref={video} aria-label="Live portfolio avatar" autoPlay playsInline controls
+          <Box component="video" ref={video} aria-label={variant === 'study' ? 'Live study avatar' : 'Live portfolio avatar'} autoPlay playsInline controls
             sx={{ width: '100%', maxHeight: '52vh', aspectRatio: '16 / 9', bgcolor: 'common.black', borderRadius: 2 }} />
           <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
             <Typography role="status" variant="body2">{status === 'connecting' ? 'Connecting…' : `${asked} of ${MAX_QUESTIONS} questions used`}</Typography>
@@ -151,15 +157,15 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
         </>
       )}
       {notice && <Alert severity="info">{notice}</Alert>}
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" aria-label="Recruiter prompts">
-        {prompts.map(([label, text]) => (
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" aria-label={variant === 'study' ? 'Study prompts' : 'Recruiter prompts'}>
+        {(variant === 'study' ? studyPrompts : prompts).map(([label, text]) => (
           <Button key={label} variant="outlined" disabled={status !== 'ready' || asked >= MAX_QUESTIONS} onClick={() => ask(text)}>{label}</Button>
         ))}
       </Stack>
       {status === 'ready' && (
         asked < MAX_QUESTIONS ? (
           <Stack component="form" onSubmit={(event) => { event.preventDefault(); ask(draft); }} direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <TextField fullWidth size="small" label="Or type a portfolio question" value={draft} onChange={(event) => setDraft(event.target.value)} inputProps={{ maxLength: MAX_INPUT }} />
+            <TextField fullWidth size="small" label={variant === 'study' ? 'Or type a study-platform question' : 'Or type a portfolio question'} value={draft} onChange={(event) => setDraft(event.target.value)} inputProps={{ maxLength: MAX_INPUT }} />
             <Button type="submit" variant="contained" disabled={!draft.trim()}>Ask</Button>
           </Stack>
         ) : <Typography role="status" variant="body2">Question limit reached. You can still listen to the last answer.</Typography>
