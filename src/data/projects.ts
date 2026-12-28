@@ -2,7 +2,6 @@ export interface AvatarWalkthrough {
   personaPrompt: string;
   talkingPoints: string[];
   videoScript: string;
-  embedUrl?: string;
 }
 
 export interface WalkthroughVideo {

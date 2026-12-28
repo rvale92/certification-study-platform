@@ -1,7 +1,8 @@
 import React, { useId } from 'react';
-import { Alert, Box, Button, Divider, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { Box, Button, Divider, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { AutoAwesome, LiveTv, PlayCircleOutline, Send } from '@mui/icons-material';
 import type { Project } from '../data/projects';
+import LiveRecruiterAvatar from './LiveRecruiterAvatar';
 
 export type WalkthroughMode = 'guided' | 'live' | 'video';
 
@@ -19,8 +20,7 @@ function promptFor(project: Project, talkingPoint: string): string {
 
 export default function AvatarWalkthroughPanel({ selectedProject, mode, onModeChange, onOpenIntro, panelRef }: AvatarWalkthroughPanelProps) {
   const id = useId();
-  const configuredEmbedUrl = process.env.REACT_APP_AVATAR_EMBED_URL?.trim();
-  const embedUrl = selectedProject.avatarWalkthrough.embedUrl || configuredEmbedUrl;
+
   const recruiterPrompts = selectedProject.avatarWalkthrough.talkingPoints.slice(0, 3);
 
   const sendToStudyTutor = (prompt: string) => {
@@ -69,18 +69,7 @@ export default function AvatarWalkthroughPanel({ selectedProject, mode, onModeCh
           )}
         </Box>
         <Box id={`${id}-live-panel`} role="tabpanel" aria-labelledby={`${id}-live`} hidden={mode !== 'live'}>
-          {mode === 'live' && (
-            <Stack spacing={2}>
-              <Typography color="text.secondary">Selected project: {selectedProject.title}</Typography>
-              {embedUrl ? (
-                <Box sx={{ aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 2, bgcolor: 'common.black' }}>
-                  <iframe title={`Interactive AI avatar for ${selectedProject.title}`} src={embedUrl} allow="microphone; camera; autoplay" style={{ width: '100%', height: '100%', border: 0 }} />
-                </Box>
-              ) : (
-                <Alert severity="info">Interactive Live Mode is ready for a WebRTC, iframe, or provider SDK mount. Add <code>REACT_APP_AVATAR_EMBED_URL</code> to enable the hosted embed; Guided Walkthrough Mode is available now.</Alert>
-              )}
-            </Stack>
-          )}
+          {mode === 'live' && <LiveRecruiterAvatar />}
         </Box>
         <Box id={`${id}-video-panel`} role="tabpanel" aria-labelledby={`${id}-video`} hidden={mode !== 'video'}>
           {mode === 'video' && (
