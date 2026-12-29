@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Drawer, Fab, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Fab, Modal, Paper, Stack, TextField, Typography } from '@mui/material';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase';
 import { boundedHistory, ChatMessage, TutorApiError, TutorUsage } from '../../lib/tutorApi';
 import { createTutorClient } from '../../lib/tutorClient';
 import { useSpeechSynthesis } from '../../lib/useSpeechSynthesis';
-import TutorAvatar from './TutorAvatar';
+import { AvatarPanelHeader } from './TutorAvatar';
 import LiveRecruiterAvatar from '../LiveRecruiterAvatar';
+import { useVisualViewport } from '../../lib/useVisualViewport';
 
 interface FailedQuestion { prompt: string; history: ChatMessage[]; appendUser?: boolean }
 export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) {
   const [open, setOpen] = useState(false);
+  const viewport = useVisualViewport(open);
   const [interactive, setInteractive] = useState(false);
   useEffect(() => { if (openSignal > 0) { setOpen(true); setInteractive(false); } }, [openSignal]);
   useEffect(() => {
@@ -42,7 +44,7 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
   const [prompt, setPrompt] = useState('');
   const [queuedPrompt, setQueuedPrompt] = useState<string | null>(null);
   const [failed, setFailed] = useState<FailedQuestion | null>(null);
-  const [showAvatar, setShowAvatar] = useState(true);
+
   const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
   const generation = useRef(0);
   // A GET started before a completed prompt must not roll its quota backward.
@@ -188,7 +190,11 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
     void submitRef.current?.({ prompt: nextPrompt, history: [], appendUser: true });
   }, [checking, interactive, open, queuedPrompt, sending, usage]);
   const exhausted = usage !== null && !usage.isAdmin && usage.remaining === 0;
+  const guestExhausted = !session && exhausted;
+  const quotaStatus = usage?.isAdmin ? 'Admin · Unlimited prompts' : usage ? (guestExhausted ? 'Guest chat limit reached' : `${usage.remaining} of ${usage.limit} ${session ? 'prompts remaining' : 'guest questions remaining today'}`) : checking ? 'Checking chat quota…' : 'Chat quota unavailable';
+  const quotaReset = usage && !usage.isAdmin ? `Resets ${new Date(usage.resetsAt).toLocaleString()}` : undefined;
   const avatarState = sending ? 'thinking' : speaking ? 'speaking' : 'idle';
+  const openInteractive = () => { stopSpeaking(); setShowAuthForm(false); setInteractive(true); };
   const loginForm = <Box component="form" onSubmit={e => { e.preventDefault(); void authenticate(false); }}><Stack spacing={2}>
     <TextField label="Email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} />
     <TextField label="Password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
@@ -196,7 +202,7 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
     <Button disabled={authBusy || !email || !password} onClick={() => void authenticate(true)}>Create account</Button>
     {authBusy && <CircularProgress size={24} aria-label="Authenticating"/>}
   </Stack></Box>;
-  const conversation = <>
+  const transcript = (
     <Stack role="log" aria-label="Tutor conversation" aria-live="polite" spacing={2} sx={{ overflowWrap: 'anywhere' }}>
       {messages.map((message, index) => <Box key={index} sx={{ p: 1.5, borderRadius: 1, bgcolor: message.role === 'user' ? 'action.hover' : 'background.default' }}>
         <Typography variant="subtitle2">{message.role === 'user' ? 'You' : 'Tutor'}</Typography>
@@ -206,37 +212,37 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
           : <Button size="small" onClick={() => { speak(message.content, () => setSpeakingIndex(prev => prev === index ? null : prev)); setSpeakingIndex(index); }}>Speak</Button>)}
       </Box>)}
     </Stack>
-    <Box component="form" onSubmit={e => { e.preventDefault(); void submit(); }}><Stack spacing={1}>
-      <TextField label="Your question" multiline minRows={3} maxRows={8} value={prompt} onChange={e => setPrompt(e.target.value)} inputProps={{ maxLength: 4000 }} helperText={`${prompt.length}/4000 characters`} disabled={sending} />
-      <Button type="submit" variant="contained" disabled={sending || checking || !usage || exhausted || !prompt.trim() || prompt.length > 4000}>Send question</Button>
+  );
+  const composer = <Box component="form" onSubmit={e => { e.preventDefault(); void submit(); }}><Stack spacing={1}>
+      <Stack direction="row" spacing={1} alignItems="flex-start">
+        <TextField fullWidth size="small" label="Your question" multiline minRows={1} maxRows={3} value={prompt} onChange={e => setPrompt(e.target.value)} inputProps={{ maxLength: 4000 }} disabled={sending} />
+        <Button type="submit" variant="contained" sx={{ minHeight: 44, flexShrink: 0 }} disabled={sending || checking || !usage || exhausted || !prompt.trim() || prompt.length > 4000}>Send question</Button>
+      </Stack>
       {sending && <CircularProgress size={24} aria-label="Tutor is thinking"/>}
       {failed && <><Typography variant="caption">A failed request may count toward your daily quota. Retrying sends a new request.</Typography><Button disabled={sending || checking || !usage || exhausted} onClick={() => void submit(failed)}>Retry question</Button></>}
-    </Stack></Box>
-  </>;
+    </Stack></Box>;
   const close = () => { setOpen(false); setInteractive(false); stopSpeaking(); };
   return <>
     <Fab color="primary" aria-label="Open study tutor" onClick={() => setOpen(true)} sx={{ position: 'fixed', bottom: 24, right: 24, zIndex: 1200 }}>Tutor</Fab>
-    <Drawer anchor="right" open={open} onClose={close} PaperProps={{ role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'study-tutor-title', sx: { width: { xs: '100%', sm: 440 }, maxWidth: '100vw' } }}>
-      <Stack spacing={2} sx={{ p: { xs: 2, sm: 3 }, minHeight: 0 }}>
+    <Modal open={open} onClose={close}>
+      <Paper role="dialog" aria-modal="true" aria-labelledby="study-tutor-title" square elevation={16}
+        sx={{ position: 'fixed', right: 0, top: viewport?.top ?? 0, width: { xs: '100%', sm: 440 }, maxWidth: '100vw', height: viewport ? `${viewport.height}px` : '100dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+      <Stack sx={{ flex: 1, minHeight: 0 }}>
+        <Stack spacing={1} sx={{ px: 2, py: 1, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center"><Typography id="study-tutor-title" variant="h5" component="h2">Study tutor</Typography><Button onClick={close}>Close</Button></Stack>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label="Study tutor mode">
           <Button variant={interactive ? 'outlined' : 'contained'} aria-pressed={!interactive} onClick={() => setInteractive(false)}>Tutor chat</Button>
-          <Button variant={interactive ? 'contained' : 'outlined'} aria-pressed={interactive} onClick={() => { stopSpeaking(); setInteractive(true); }}>Interactive avatar</Button>
+          <Button variant={interactive ? 'contained' : 'outlined'} aria-pressed={interactive} onClick={openInteractive}>Interactive avatar</Button>
+        </Stack>
         </Stack>
         {interactive ? (open && <LiveRecruiterAvatar variant="study" />) : !supabase ? <Alert severity="info">Study tutor is not configured for this deployment. Your study materials remain available.</Alert> : initializing ? <CircularProgress aria-label="Restoring session"/> : <>
+          <Box sx={{ px: 2, py: 1, flexShrink: 0 }}>
+            <AvatarPanelHeader title={session ? 'Tutor chat' : 'Guest preview'} status={quotaStatus} detail={quotaReset} />
+          </Box>
+          <Stack data-testid="tutor-scroll" spacing={1.5} sx={{ px: 2, pb: 1, minHeight: 0, flex: 1, overflowY: 'auto' }}>
           {error && <Alert severity="error">{error}</Alert>}
           {notice && <Alert severity="success">{notice}</Alert>}
-          {showAvatar ? (
-            <Stack direction="row" alignItems="center" spacing={2} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
-              <TutorAvatar state={avatarState} />
-              <Stack spacing={0.5} sx={{ flexGrow: 1 }}>
-                <Typography variant="subtitle2">{avatarState === 'speaking' ? 'Speaking…' : avatarState === 'thinking' ? 'Thinking…' : 'Ready'}</Typography>
-                <Button size="small" onClick={() => { stopSpeaking(); setShowAvatar(false); }}>Hide avatar</Button>
-              </Stack>
-            </Stack>
-          ) : (
-            <Button size="small" onClick={() => setShowAvatar(true)}>Show avatar</Button>
-          )}
+          {avatarState !== 'idle' && <Typography role="status" variant="caption">{avatarState === 'thinking' ? 'Thinking…' : 'Speaking…'}</Typography>}
           {!speechSupported && <Typography variant="caption" color="text.secondary">Voice reading is not supported in this browser.</Typography>}
           {session ? <>
             <Typography variant="body2">{session.user.email}</Typography><Button onClick={() => void logout()}>Sign out</Button>
@@ -246,23 +252,27 @@ export default function StudyTutor({ openSignal = 0 }: { openSignal?: number }) 
               <Button type="submit" disabled={authBusy || newPassword.length < 12}>Save password</Button>
             </Stack></Box>}
             {checking && <CircularProgress size={24} aria-label="Checking usage"/>}
-            {usage && <Box role="status"><Typography>{usage.isAdmin ? 'Admin · Unlimited prompts' : `${usage.remaining} of ${usage.limit} prompts remaining`}</Typography>{!usage.isAdmin && <Typography variant="caption">Resets {new Date(usage.resetsAt).toLocaleString()}</Typography>}</Box>}
+
             <Button disabled={checking || sending} onClick={() => { setError(''); void refreshUsage(); }}>Refresh usage</Button>
             {exhausted && <Alert severity="info">Daily limit reached. Your quota will refresh automatically at the reset time.</Alert>}
-            {conversation}
           </> : <>
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Typography variant="body2" color="text.secondary">Guest preview</Typography>
-              {!showAuthForm && !exhausted && <Button onClick={() => setShowAuthForm(true)}>Sign in / Create account</Button>}
-            </Stack>
-            {(showAuthForm || exhausted) && loginForm}
+            {!guestExhausted && !showAuthForm && <Button onClick={() => setShowAuthForm(true)}>Sign in / Create account</Button>}
+            {showAuthForm && loginForm}
             {checking && <CircularProgress size={24} aria-label="Checking usage"/>}
-            {usage && <Box role="status"><Typography>{`${usage.remaining} of ${usage.limit} guest questions remaining today`}</Typography><Typography variant="caption">Guest preview resets {new Date(usage.resetsAt).toLocaleString()}</Typography></Box>}
-            {exhausted && <Alert severity="info">Account required to continue. Sign in or create an account to keep asking questions.</Alert>}
-            {conversation}
           </>}
+          {transcript}
+          </Stack>
+          <Box data-testid="tutor-composer-footer" sx={{ px: 2, pt: 1, pb: 'max(8px, env(safe-area-inset-bottom))', flexShrink: 0, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
+            {guestExhausted ? (
+              <Stack spacing={0.75}>
+                <Button variant="contained" onClick={openInteractive}>Try Interactive avatar</Button>
+                {!showAuthForm && <Button onClick={() => setShowAuthForm(true)}>Sign in / Create account</Button>}
+              </Stack>
+            ) : composer}
+          </Box>
         </>}
       </Stack>
-    </Drawer>
+      </Paper>
+    </Modal>
   </>;
 }

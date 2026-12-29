@@ -42,24 +42,39 @@ afterEach(() => {
 });
 
 it('starts without sign-in or device capture, then limits prompt and typed questions to eight', async () => {
-  const { unmount } = render(<LiveRecruiterAvatar endpoint={endpoint} />);
+  const { unmount } = render(<LiveRecruiterAvatar endpoint={endpoint} sandboxPreview />);
   expect(screen.getByText(/no sign-in needed/i)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Role fit' })).toBeDisabled();
+  expect(screen.getByText('Sandbox preview')).toBeVisible();
+  expect(screen.getByTestId('tutor-avatar')).toBeVisible();
+  expect(screen.queryByRole('combobox', { name: 'Suggested questions' })).not.toBeInTheDocument();
   expect(mockFetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Start live avatar' }));
   await screen.findByText('0 of 8 questions used');
   expect(mockFetch).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'POST', credentials: 'omit' }));
   expect(mockSession).toHaveBeenCalledWith('mock-session-token', { voiceChat: { autoStart: false }, video: { defaultCameraEnabled: false }, autoKeepAlive: false });
   expect(mockAttach).toHaveBeenCalledWith(screen.getByLabelText('Live portfolio avatar'));
+  expect(screen.queryByTestId('tutor-avatar')).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'How are tasks assigned?' } });
   fireEvent.click(screen.getByRole('button', { name: 'Ask', exact: true }));
   expect(mockMessage).toHaveBeenCalledWith('How are tasks assigned?');
-  for (let i = 0; i < 8; i += 1) fireEvent.click(screen.getByRole('button', { name: 'Role fit' }));
+  const question = screen.getByRole<HTMLOptionElement>('option', { name: 'Role fit' }).value;
+  for (let i = 0; i < 7; i += 1) fireEvent.change(screen.getByRole('combobox', { name: 'Suggested questions' }), { target: { value: question } });
   expect(mockMessage).toHaveBeenCalledTimes(8);
   expect(screen.getByText(/question limit reached/i)).toBeVisible();
   unmount();
   await waitFor(() => expect(mockStop).toHaveBeenCalledTimes(1));
   expect(mockListeners.size).toBe(0);
+});
+
+it('ends from the header and returns to the portrait without a stream', async () => {
+  render(<LiveRecruiterAvatar endpoint={endpoint} variant="study" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Start live avatar' }));
+  await screen.findByText('0 of 8 questions used');
+  expect(screen.getByRole('option', { name: 'Study routine' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'End session' }));
+  await waitFor(() => expect(mockStop).toHaveBeenCalledTimes(1));
+  expect(screen.getByTestId('tutor-avatar')).toBeVisible();
+  expect(screen.queryByLabelText('Live study avatar')).not.toBeInTheDocument();
 });
 
 it('ends the session at its timeout', async () => {
