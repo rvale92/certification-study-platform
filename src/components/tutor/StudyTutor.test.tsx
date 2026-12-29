@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import StudyTutor from './StudyTutor';
 import { supabase } from '../../lib/supabase';
 import { getUsage, sendPrompt, TutorApiError } from '../../lib/tutorApi';
@@ -53,7 +53,7 @@ test('public avatar is opt-in, cancels on mode switch and close, and leaves logi
   try {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Interactive avatar' }));
-    expect(screen.getByRole('button', { name: 'Study routine' })).toBeDisabled();
+    expect(screen.queryByRole('combobox', { name: 'Suggested questions' })).not.toBeInTheDocument();
     expect(pending).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Start live avatar' }));
     expect(pending).toHaveBeenCalledWith(process.env.REACT_APP_LIVEAVATAR_TOKEN_URL, expect.objectContaining({ credentials: 'omit' }));
@@ -99,10 +99,25 @@ async function ask(prompt = 'Explain routing') {
   fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
   await waitFor(() => expect(sendPrompt).toHaveBeenCalled());
 }
+test('preserves signed-in quota and transcript across avatar mode switches', async () => {
+  await openAuthenticated();
+  await ask();
+  await screen.findByText('7 of 10 prompts remaining');
+  const quotaReads = (getUsage as jest.Mock).mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Interactive avatar' }));
+  expect(screen.queryByText('7 of 10 prompts remaining')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Tutor chat' }));
+  expect(screen.getByText('7 of 10 prompts remaining')).toBeVisible();
+  expect(screen.getByText('Explain routing')).toBeVisible();
+  expect(getUsage).toHaveBeenCalledTimes(quotaReads);
+  expect(sendPrompt).toHaveBeenCalledTimes(1);
+  expect(sendGuestPrompt).not.toHaveBeenCalled();
+});
+
 test('sends prompts with bounded history, renders safe text, updates server quota', async () => {
   await openAuthenticated(); await ask();
   expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
-  expect(screen.queryByRole('img', { hidden: true })).not.toBeInTheDocument();
+  expect(within(screen.getByRole('log', { name: 'Tutor conversation' })).queryByRole('img', { hidden: true })).not.toBeInTheDocument();
   expect(screen.getByText(/7 of 10 prompts remaining/)).toBeInTheDocument();
   expect(sendPrompt).toHaveBeenCalledWith('token-a', 'Explain routing', [], expect.any(AbortSignal));
 });
@@ -213,12 +228,44 @@ test('guest asks a question via the local stub and the allowance decrements', as
   expect(sendGuestPrompt).toHaveBeenCalledWith('Explain routing', []);
   expect(sendPrompt).not.toHaveBeenCalled();
 });
-test('guest who exhausts the allowance sees the account-required prompt and cannot send', async () => {
-  (getGuestUsage as jest.Mock).mockReturnValue({ isAdmin: false, limit: 10, used: 10, remaining: 0, resetsAt: '2099-01-01T00:00:00Z' });
+test('guest keeps the transcript at exhaustion and can choose the avatar or explicit sign-in', async () => {
+  (getGuestUsage as jest.Mock).mockReturnValue({ ...guestUsage, used: 9, remaining: 1 });
+  (sendGuestPrompt as jest.Mock).mockResolvedValue({ answer: 'Last guest answer', usage: { ...guestUsage, used: 10, remaining: 0 } });
   await open();
-  expect(await screen.findByText(/Account required to continue/)).toBeInTheDocument();
-  expect(await screen.findByLabelText(/^Email/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Send question' })).toBeDisabled();
+  await screen.findByText('1 of 10 guest questions remaining today');
+  fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Explain routing' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
+  await screen.findByText('Guest chat limit reached');
+  expect(screen.getByText('Last guest answer')).toBeVisible();
+  expect(screen.getAllByText(/^Resets /)).toHaveLength(1);
+  expect(screen.queryByLabelText(/^Email/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send question' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Try Interactive avatar' }));
+  expect(screen.queryByText('Guest chat limit reached')).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Resets /)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/^Email/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Tutor chat' }));
+  expect(screen.getByText('Guest chat limit reached')).toBeVisible();
+  expect(screen.getByText('Last guest answer')).toBeVisible();
+  expect(sendGuestPrompt).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in / Create account' }));
+  expect(screen.getByLabelText(/^Email/)).toBeVisible();
+});
+
+test('guest chat restores its composer at the daily reset without an auth prompt', async () => {
+  jest.useFakeTimers();
+  try {
+    const resetsAt = new Date(Date.now() + 5_000).toISOString();
+    (getGuestUsage as jest.Mock).mockImplementation(() => Date.now() < Date.parse(resetsAt)
+      ? { ...guestUsage, used: 10, remaining: 0, resetsAt }
+      : { ...guestUsage, used: 0, remaining: 10 });
+    await open();
+    await screen.findByText('Guest chat limit reached');
+    await act(async () => { jest.advanceTimersByTime(5_100); });
+    expect(screen.getByText('10 of 10 guest questions remaining today')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Your question' })).toBeEnabled();
+    expect(screen.queryByLabelText(/^Email/)).not.toBeInTheDocument();
+  } finally { jest.useRealTimers(); }
 });
 test('signing in transitions from guest to the authenticated quota', async () => {
   await open();
@@ -231,13 +278,10 @@ test('signing in transitions from guest to the authenticated quota', async () =>
   expect(screen.queryByText(/guest questions remaining/)).not.toBeInTheDocument();
 });
 
-test('toggles the avatar visibility', async () => {
+test('chat shows a static portrait without inline avatar controls', async () => {
   await openAuthenticated();
   expect(screen.getByTestId('tutor-avatar')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Hide avatar' }));
-  expect(screen.queryByTestId('tutor-avatar')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Show avatar' }));
-  expect(screen.getByTestId('tutor-avatar')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /hide avatar|show avatar/i })).not.toBeInTheDocument();
 });
 test('speaks a tutor answer on demand and stops it', async () => {
   const speech = installSpeechMock();
