@@ -8,6 +8,19 @@ import { getGuestUsage, sendGuestPrompt } from '../../lib/guestTutor';
 jest.mock('../../lib/supabase', () => ({ supabase: { auth: { getSession: jest.fn(), onAuthStateChange: jest.fn(), signInWithPassword: jest.fn(), signUp: jest.fn(), signOut: jest.fn() } } }));
 jest.mock('../../lib/tutorApi', () => ({ ...jest.requireActual('../../lib/tutorApi'), getUsage: jest.fn(), sendPrompt: jest.fn() }));
 jest.mock('../../lib/guestTutor', () => ({ ...jest.requireActual('../../lib/guestTutor'), getGuestUsage: jest.fn(), sendGuestPrompt: jest.fn() }));
+const mockLiveListeners = new Map<string, () => void>();
+const mockLiveStop = jest.fn().mockResolvedValue(undefined);
+jest.mock('../../lib/liveAvatarSdk', () => ({
+  SessionEvent: { SESSION_STREAM_READY: 'stream', SESSION_DISCONNECTED: 'disconnect' },
+  LiveAvatarSession: function () {
+    return {
+      on: (event: string, callback: () => void) => mockLiveListeners.set(event, callback),
+      off: (event: string) => mockLiveListeners.delete(event),
+      start: async () => { mockLiveListeners.get('stream')?.(); },
+      attach: jest.fn(), stop: mockLiveStop,
+    };
+  },
+}));
 const auth = supabase!.auth;
 let listener: (event: string, session: any) => void;
 const unsubscribe = jest.fn();
@@ -42,9 +55,9 @@ function installSpeechMock() {
   return { synth, getCurrent: () => current };
 }
 afterEach(() => { delete (window as any).speechSynthesis; delete (globalThis as any).SpeechSynthesisUtterance; });
-async function open() { render(<StudyTutor/>); fireEvent.click(screen.getByRole('button', { name: /open study tutor/i })); await screen.findByRole('heading', { name: 'Study tutor' }); }
+async function open() { render(<StudyTutor/>); fireEvent.click(screen.getByRole('button', { name: /open study tutor/i })); await screen.findByRole('heading', { name: 'Rei' }); }
 async function openAuthenticated() { (auth.getSession as jest.Mock).mockResolvedValue({ data: { session }, error: null }); await open(); await screen.findByText(/8 of 10 prompts remaining/i); }
-test('public avatar is opt-in, cancels on mode switch and close, and leaves login available', async () => {
+test('Go live starts one anonymous request and cancels on End live or Close', async () => {
   const originalEndpoint = process.env.REACT_APP_LIVEAVATAR_TOKEN_URL;
   const originalFetch = global.fetch;
   process.env.REACT_APP_LIVEAVATAR_TOKEN_URL = 'https://api.example.test/liveavatar/token';
@@ -52,17 +65,17 @@ test('public avatar is opt-in, cancels on mode switch and close, and leaves logi
   global.fetch = pending as unknown as typeof fetch;
   try {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Interactive avatar' }));
-    expect(screen.queryByRole('combobox', { name: 'Suggested questions' })).not.toBeInTheDocument();
     expect(pending).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Start live avatar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
+    await waitFor(() => expect(pending).toHaveBeenCalledTimes(1));
+    expect(screen.getAllByRole('heading', { name: 'Rei' })).toHaveLength(1);
+    expect(screen.getAllByTestId('tutor-avatar')).toHaveLength(1);
+    expect(screen.queryByRole('combobox', { name: 'Suggested questions' })).not.toBeInTheDocument();
     expect(pending).toHaveBeenCalledWith(process.env.REACT_APP_LIVEAVATAR_TOKEN_URL, expect.objectContaining({ credentials: 'omit' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Tutor chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'End live' }));
     expect(pending.mock.calls[0][1].signal?.aborted).toBe(true);
-    fireEvent.click(await screen.findByRole('button', { name: /sign in \/ create account/i }));
-    expect(screen.getByRole('button', { name: 'Create account' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Interactive avatar' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start live avatar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
+    await waitFor(() => expect(pending).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(pending.mock.calls[1][1].signal?.aborted).toBe(true);
     expect(auth.signInWithPassword).not.toHaveBeenCalled();
@@ -73,6 +86,7 @@ test('public avatar is opt-in, cancels on mode switch and close, and leaves logi
   }
 });
 test('initializes session, subscribes, signs up with confirmation, signs in and logs out', async () => {
+  (getGuestUsage as jest.Mock).mockReturnValue({ ...guestUsage, used: 10, remaining: 0 });
   await open();
   fireEvent.click(await screen.findByRole('button', { name: /sign in \/ create account/i }));
   fireEvent.change(await screen.findByLabelText(/^Email/), { target: { value: 'a@example.com' } });
@@ -104,9 +118,11 @@ test('preserves signed-in quota and transcript across avatar mode switches', asy
   await ask();
   await screen.findByText('7 of 10 prompts remaining');
   const quotaReads = (getUsage as jest.Mock).mock.calls.length;
-  fireEvent.click(screen.getByRole('button', { name: 'Interactive avatar' }));
+  fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Unsent follow-up' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
   expect(screen.queryByText('7 of 10 prompts remaining')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Tutor chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'End live' }));
+  expect(screen.getByLabelText('Your question')).toHaveValue('Unsent follow-up');
   expect(screen.getByText('7 of 10 prompts remaining')).toBeVisible();
   expect(screen.getByText('Explain routing')).toBeVisible();
   expect(getUsage).toHaveBeenCalledTimes(quotaReads);
@@ -120,6 +136,37 @@ test('sends prompts with bounded history, renders safe text, updates server quot
   expect(within(screen.getByRole('log', { name: 'Tutor conversation' })).queryByRole('img', { hidden: true })).not.toBeInTheDocument();
   expect(screen.getByText(/7 of 10 prompts remaining/)).toBeInTheDocument();
   expect(sendPrompt).toHaveBeenCalledWith('token-a', 'Explain routing', [], expect.any(AbortSignal));
+});
+test('a completed sandbox stream returns to the guest transcript and allowance', async () => {
+  const originalFetch = global.fetch;
+  const originalEndpoint = process.env.REACT_APP_LIVEAVATAR_TOKEN_URL;
+  const originalPreview = process.env.REACT_APP_LIVEAVATAR_SANDBOX_PREVIEW;
+  process.env.REACT_APP_LIVEAVATAR_TOKEN_URL = 'https://api.example.test/liveavatar/token';
+  process.env.REACT_APP_LIVEAVATAR_SANDBOX_PREVIEW = 'true';
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ sessionToken: 'fixture-session', maxDurationSeconds: 60 }) });
+  try {
+    await open();
+    await screen.findByText('8 free left');
+    fireEvent.click(screen.getByRole('button', { name: 'Explain BGP vs OSPF' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
+    await screen.findByText('7 free left');
+    fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
+    expect(await screen.findByText('0 of 8 questions used')).toBeVisible();
+    expect(screen.getByText('Sandbox preview')).toBeVisible();
+    expect(screen.getByLabelText('Live study avatar')).toBeVisible();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    act(() => mockLiveListeners.get('disconnect')?.());
+    expect(screen.getByText('The live session ended.')).toBeVisible();
+    expect(screen.getByText('(Guest preview) placeholder answer')).toBeVisible();
+    expect(screen.getByText('7 free left')).toBeVisible();
+    await waitFor(() => expect(mockLiveStop).toHaveBeenCalledTimes(1));
+  } finally {
+    global.fetch = originalFetch;
+    if (originalEndpoint === undefined) delete process.env.REACT_APP_LIVEAVATAR_TOKEN_URL;
+    else process.env.REACT_APP_LIVEAVATAR_TOKEN_URL = originalEndpoint;
+    if (originalPreview === undefined) delete process.env.REACT_APP_LIVEAVATAR_SANDBOX_PREVIEW;
+    else process.env.REACT_APP_LIVEAVATAR_SANDBOX_PREVIEW = originalPreview;
+  }
 });
 test('clears transcript and ignores pending answers after account change', async () => {
   let resolve: any;
@@ -207,24 +254,34 @@ test('usage failures expose a read-only retry and do not consume prompts', async
 test('opens from a navigation request without changing authentication state', async () => {
   const view = render(<StudyTutor openSignal={0} />);
   view.rerender(<StudyTutor openSignal={1} />);
-  expect(await screen.findByRole('heading', { name: 'Study tutor' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Rei' })).toBeInTheDocument();
   expect(sendPrompt).not.toHaveBeenCalled();
 });
 
-test('guest opens the tutor without a login wall and sees the local allowance', async () => {
+test('guest sees one Rei header, starter chips and a quota badge without sign-in or reset time', async () => {
   await open();
-  expect(await screen.findByText(/8 of 10 guest questions remaining today/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /sign in \/ create account/i })).toBeInTheDocument();
+  expect(await screen.findByText('8 free left')).toBeVisible();
+  expect(screen.getAllByRole('heading')).toHaveLength(1);
+  expect(screen.queryByRole('group', { name: 'Study tutor mode' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Tutor chat|Interactive avatar|Sign in \/ Create account/i })).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Resets /)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^Email/)).not.toBeInTheDocument();
-  expect(sendPrompt).not.toHaveBeenCalled();
+  expect(screen.getByText('Hi, I’m Rei. What are you studying today?')).toBeVisible();
+  const chips = within(screen.getByRole('group', { name: 'Starter questions' }));
+  expect(chips.getAllByRole('button')).toHaveLength(3);
+  fireEvent.click(chips.getByRole('button', { name: 'Quiz me on AWS IAM' }));
+  expect(screen.getByLabelText('Your question')).toHaveValue('Quiz me on AWS IAM');
+  expect(sendGuestPrompt).not.toHaveBeenCalled();
 });
 test('guest asks a question via the local stub and the allowance decrements', async () => {
   await open();
-  await screen.findByText(/8 of 10 guest questions remaining today/);
+  await screen.findByText('8 free left');
   fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Explain routing' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
   expect(await screen.findByText(/placeholder answer/)).toBeInTheDocument();
-  expect(screen.getByText(/7 of 10 guest questions remaining today/)).toBeInTheDocument();
+  expect(screen.getByText('7 free left')).toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Starter questions' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Sign in \/ Create account/i })).not.toBeInTheDocument();
   expect(sendGuestPrompt).toHaveBeenCalledWith('Explain routing', []);
   expect(sendPrompt).not.toHaveBeenCalled();
 });
@@ -232,7 +289,7 @@ test('guest keeps the transcript at exhaustion and can choose the avatar or expl
   (getGuestUsage as jest.Mock).mockReturnValue({ ...guestUsage, used: 9, remaining: 1 });
   (sendGuestPrompt as jest.Mock).mockResolvedValue({ answer: 'Last guest answer', usage: { ...guestUsage, used: 10, remaining: 0 } });
   await open();
-  await screen.findByText('1 of 10 guest questions remaining today');
+  await screen.findByText('1 free left');
   fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Explain routing' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
   await screen.findByText('Guest chat limit reached');
@@ -240,16 +297,18 @@ test('guest keeps the transcript at exhaustion and can choose the avatar or expl
   expect(screen.getAllByText(/^Resets /)).toHaveLength(1);
   expect(screen.queryByLabelText(/^Email/)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Send question' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Try Interactive avatar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
   expect(screen.queryByText('Guest chat limit reached')).not.toBeInTheDocument();
   expect(screen.queryByText(/^Resets /)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^Email/)).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Tutor chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'End live' }));
   expect(screen.getByText('Guest chat limit reached')).toBeVisible();
   expect(screen.getByText('Last guest answer')).toBeVisible();
   expect(sendGuestPrompt).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Sign in / Create account' }));
   expect(screen.getByLabelText(/^Email/)).toBeVisible();
+  expect(screen.getByText('Last guest answer')).toBeVisible();
+  expect(screen.getAllByText(/^Resets /)).toHaveLength(1);
 });
 
 test('guest chat restores its composer at the daily reset without an auth prompt', async () => {
@@ -261,13 +320,16 @@ test('guest chat restores its composer at the daily reset without an auth prompt
       : { ...guestUsage, used: 0, remaining: 10 });
     await open();
     await screen.findByText('Guest chat limit reached');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in / Create account' }));
+    expect(screen.getByLabelText(/^Email/)).toBeVisible();
     await act(async () => { jest.advanceTimersByTime(5_100); });
-    expect(screen.getByText('10 of 10 guest questions remaining today')).toBeVisible();
+    expect(screen.getByText('10 free left')).toBeVisible();
     expect(screen.getByRole('textbox', { name: 'Your question' })).toBeEnabled();
     expect(screen.queryByLabelText(/^Email/)).not.toBeInTheDocument();
   } finally { jest.useRealTimers(); }
 });
 test('signing in transitions from guest to the authenticated quota', async () => {
+  (getGuestUsage as jest.Mock).mockReturnValue({ ...guestUsage, used: 10, remaining: 0 });
   await open();
   fireEvent.click(await screen.findByRole('button', { name: /sign in \/ create account/i }));
   fireEvent.change(await screen.findByLabelText(/^Email/), { target: { value: 'a@example.com' } });
@@ -275,7 +337,7 @@ test('signing in transitions from guest to the authenticated quota', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(await screen.findByText(/8 of 10 prompts remaining/)).toBeInTheDocument();
   expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: 'a@example.com', password: 'secret-password' });
-  expect(screen.queryByText(/guest questions remaining/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/free left|Guest chat limit reached/)).not.toBeInTheDocument();
 });
 
 test('chat shows a static portrait without inline avatar controls', async () => {
@@ -297,6 +359,6 @@ test('speaks a tutor answer on demand and stops it', async () => {
 test('falls back gracefully when speech synthesis is unavailable', async () => {
   await openAuthenticated();
   await ask();
+  expect(await screen.findByText(/Voice reading is not supported/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Speak' })).not.toBeInTheDocument();
-  expect(screen.getByText(/Voice reading is not supported/)).toBeInTheDocument();
 });

@@ -16,7 +16,7 @@ Defaults are 3 reservations per IP per rolling hour (IPv6 grouped by /64) and 24
 ## GitHub Pages
 
 Set the **public** `REACT_APP_LIVEAVATAR_TOKEN_URL` in the CRA build environment to the HTTPS broker's public route. Rebuild and deploy only the `build/` output. No backend file or credential belongs in `gh-pages`. The UI offers suggested prompts and optional typed input, with an eight-question UI cap; the browser does not request mic/camera access. The UI cap is not an authorization boundary for direct SDK clients. The token broker enforces issuance quotas and requests a provider-side duration cap.
-The production Pages workflow sets `REACT_APP_LIVEAVATAR_TOKEN_URL=https://api.rvalelabs.io/liveavatar/token` and verifies that literal appears in the compiled JavaScript before publishing. Tutor chat remains separate: its optional interactive avatar mode shares the anonymous broker, not Supabase account tokens or chat history. Closing the tutor or switching back to chat unmounts the live session.
+The production Pages workflow sets `REACT_APP_LIVEAVATAR_TOKEN_URL=https://api.rvalelabs.io/liveavatar/token` and verifies that literal appears in the compiled JavaScript before publishing. Rei’s **Go live** button starts a session inside the Study Tutor drawer using the anonymous broker. It does not send Supabase account tokens or text chat history to LiveAvatar. **End live**, drawer dismissal, and session completion all release the stream; returning to text chat restores the transcript and unsent draft. Live usage still has its own eight-question allowance per session.
 
 ## Recruiter Context seed
 

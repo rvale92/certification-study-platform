@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
 import type { LiveAvatarSession } from '../lib/liveAvatarSdk';
 import { AvatarPanelHeader } from './tutor/TutorAvatar';
@@ -30,7 +30,7 @@ type Attempt = {
   timer?: number;
 };
 
-export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_LIVEAVATAR_TOKEN_URL?.trim(), variant = 'portfolio', sandboxPreview = process.env.REACT_APP_LIVEAVATAR_SANDBOX_PREVIEW === 'true' }: { endpoint?: string; variant?: 'portfolio' | 'study'; sandboxPreview?: boolean }) {
+export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_LIVEAVATAR_TOKEN_URL?.trim(), variant = 'portfolio', sandboxPreview = process.env.REACT_APP_LIVEAVATAR_SANDBOX_PREVIEW === 'true', autoStart = false, onSessionEnd }: { endpoint?: string; variant?: 'portfolio' | 'study'; sandboxPreview?: boolean; autoStart?: boolean; onSessionEnd?: (notice: string) => void }) {
   const [status, setStatus] = useState<'idle' | 'connecting' | 'ready'>('idle');
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState('');
@@ -53,10 +53,10 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
     const { left, width, height } = slot.getBoundingClientRect();
     setKeyboardDock({ left, width, top: viewport.top + viewport.height, slotHeight: height });
   }, [viewport]);
-  const fallback = inDrawer ? 'Tutor chat' : 'Guided';
+  const fallback = inDrawer ? 'text chat' : 'Guided';
   const suggestions = inDrawer ? studyPrompts : prompts;
 
-  const release = () => {
+  const release = useCallback(() => {
     const attempt = active.current;
     if (!attempt) return;
     active.current = null;
@@ -68,7 +68,7 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
     // Wait for start to settle, then shut down any session that finished late.
     const session = attempt.session;
     if (session) void Promise.resolve(attempt.start).catch(() => {}).then(() => session.stop()).catch(() => {});
-  };
+  }, []);
 
   useEffect(() => {
     window.addEventListener('pagehide', release);
@@ -76,15 +76,16 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
       window.removeEventListener('pagehide', release);
       release();
     };
-  }, []);
+  }, [release]);
 
-  const finish = (message: string) => {
+  const finish = useCallback((message: string, ended = false) => {
     release();
     setStatus('idle');
     setNotice(message);
-  };
+    if (ended) onSessionEnd?.(message);
+  }, [onSessionEnd, release]);
 
-  const start = async () => {
+  const start = useCallback(async () => {
     if (!endpoint || active.current) return;
     const attempt: Attempt = { controller: new AbortController() };
     active.current = attempt;
@@ -115,7 +116,7 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
       const ready = () => {
         if (connected && mediaReady && active.current === attempt) {
           window.clearTimeout(attempt.timer);
-          attempt.timer = window.setTimeout(() => finish('The live session reached its time limit.'), maxDurationSeconds * 1000);
+          attempt.timer = window.setTimeout(() => finish('The live session reached its time limit.', true), maxDurationSeconds * 1000);
           setStatus('ready');
         }
       };
@@ -126,7 +127,7 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
         ready();
       };
       const disconnected = () => {
-        if (active.current === attempt) finish(connected ? 'The live session ended.' : `The avatar could not connect. Try again or switch to ${fallback}.`);
+        if (active.current === attempt) finish(connected ? 'The live session ended.' : `The avatar could not connect. Try again or switch to ${fallback}.`, connected);
       };
       session.on(SessionEvent.SESSION_STREAM_READY, attach);
       session.on(SessionEvent.SESSION_DISCONNECTED, disconnected);
@@ -141,7 +142,14 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
     } catch {
       if (active.current === attempt) finish(`Live avatar is temporarily unavailable. Try again or switch to ${fallback}.`);
     }
-  };
+  }, [endpoint, fallback, finish]);
+
+  useEffect(() => {
+    if (!autoStart) return;
+    // Let cleanup cancel before minting a token, including Strict Mode replay.
+    const activation = window.setTimeout(() => { void start(); }, 0);
+    return () => window.clearTimeout(activation);
+  }, [autoStart, start]);
 
   const ask = (text: string) => {
     const message = text.trim();
@@ -162,15 +170,20 @@ export default function LiveRecruiterAvatar({ endpoint = process.env.REACT_APP_L
   const statusText = !endpoint ? 'Unavailable' : status === 'connecting' ? 'Connecting…' : ready ? `${asked} of ${MAX_QUESTIONS} questions used` : 'Up to 8 questions per session';
   return (
     <Stack sx={inDrawer ? { flex: 1, minHeight: 0 } : undefined}>
-      <Box sx={{ px: inDrawer ? 2 : 0, py: 1, flexShrink: 0 }}>
+      {autoStart ? (
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ px: 2, py: 1, flexShrink: 0 }}>
+          {sandboxPreview && <Typography variant="caption" color="text.secondary">Sandbox preview</Typography>}
+          <Typography role="status" variant="body2">{statusText}</Typography>
+        </Stack>
+      ) : <Box sx={{ px: inDrawer ? 2 : 0, py: 1, flexShrink: 0 }}>
         <AvatarPanelHeader title={sandboxPreview ? 'Sandbox preview' : 'Live avatar'} status={statusText} showPortrait={!ready}
           action={status !== 'idle' && <Button size="small" onClick={() => finish('The live session ended.')} sx={{ flexShrink: 0, minHeight: 44 }}>End session</Button>} />
-      </Box>
+      </Box>}
       <Stack spacing={1.5} sx={inDrawer ? { flex: 1, minHeight: 0, overflowY: 'auto', px: 2, pb: 1 } : { pb: 1 }}>
         {status !== 'ready' && <Typography variant="body2" color="text.secondary">No sign-in needed. Questions are sent to LiveAvatar; don’t include personal information. Camera and microphone stay off.</Typography>}
         {!endpoint && <Alert severity="info">Live avatar is not available yet. Use {fallback} in the meantime.</Alert>}
-        {endpoint && status === 'idle' && <Button variant="contained" onClick={start} sx={{ alignSelf: 'flex-start', minHeight: 44 }}>Start live avatar</Button>}
-        {status !== 'idle' && <Box component="video" ref={video} aria-label={inDrawer ? 'Live study avatar' : 'Live portfolio avatar'} autoPlay playsInline controls={ready}
+        {endpoint && status === 'idle' && (!autoStart || notice) && <Button variant="contained" onClick={start} sx={{ alignSelf: 'flex-start', minHeight: 44 }}>{autoStart ? 'Retry live session' : 'Start live avatar'}</Button>}
+        {((autoStart && endpoint) || status !== 'idle') && <Box component="video" ref={video} aria-label={inDrawer ? 'Live study avatar' : 'Live portfolio avatar'} autoPlay playsInline controls={ready}
           sx={{ display: ready ? 'block' : 'none', width: '100%', maxHeight: '52vh', aspectRatio: '16 / 9', bgcolor: 'common.black', borderRadius: 2 }} />}
         {notice && <Alert severity="info">{notice}</Alert>}
       </Stack>
